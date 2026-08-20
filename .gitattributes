@@ -1,0 +1,13 @@
+# Normalise line endings in the repository, check out native on each platform.
+# Without this, git prints a CRLF warning for every file on Windows and the
+# repo ends up with mixed endings.
+* text=auto eol=lf
+
+# Windows-only files keep CRLF so Notepad and cmd.exe behave.
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+
+# Never touch these.
+*.bin  binary
+*.png  binary
+*.jpg  binary

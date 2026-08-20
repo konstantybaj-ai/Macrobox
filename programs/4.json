@@ -1,0 +1,1 @@
+{"name":"Quick travel","tracks":[[{"t":"loop","c":[{"t":"press","b":"PLUS","hold":50,"gap":40},{"t":"wait","ms":50},{"t":"stick","s":"L","x":-100,"y":0,"ms":200,"dir":"left"},{"t":"repeat","n":8,"c":[{"t":"press","b":"A","hold":50,"gap":40},{"t":"wait","ms":50}]}]}]]}

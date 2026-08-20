@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MacroBox — install firmware</title>
+<!--
+  ============================================================================
+  Put this page on your website together with the files from firmware/factory/:
+
+      install.html
+      factory-generic.bin      manifest-generic.json
+      factory-tbeam-bt.bin     manifest-tbeam-bt.json    (separate project)
+
+  TWO REQUIREMENTS, both non-negotiable:
+
+    1. HTTPS. Web Serial refuses to run on plain http. GitHub Pages, Netlify
+       and Cloudflare Pages all give you free HTTPS and are enough for this.
+
+    2. A desktop browser - Chrome, Edge or Firefox. Web Serial does not exist
+       on iOS at all, and mobile browsers generally cannot do this. The page
+       says so itself rather than failing silently.
+
+  Why this exists: asking a customer to install PlatformIO to use a thing they
+  bought is not a product. This is a web page with a button.
+  ============================================================================
+-->
+<script type="module"
+        src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js"></script>
+<style>
+  :root{ --bg:#0b0f17; --panel:#141b27; --line:#26334a; --txt:#e6edf7;
+         --dim:#8899b0; --accent:#4ade80; --accent2:#38bdf8; }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--txt); line-height:1.6;
+    font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    display:flex; justify-content:center; padding:40px 20px;
+  }
+  main{max-width:680px;width:100%}
+  h1{font-size:30px;margin:0 0 6px}
+  .sub{color:var(--dim);margin:0 0 32px}
+  section{
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:24px;margin-bottom:18px;
+  }
+  h2{font-size:17px;margin:0 0 12px}
+  ol{margin:0;padding-left:22px}
+  li{margin-bottom:8px}
+  .btnrow{margin-top:18px}
+  esp-web-install-button{--esp-tools-button-color:#03121d}
+  .note{
+    font-size:14px;color:var(--dim);border-left:3px solid var(--line);
+    padding-left:14px;margin-top:16px;
+  }
+  .warn{
+    background:#2a1f14;border:1px solid #7a5a35;color:#ffe0b8;
+    border-radius:10px;padding:14px 16px;font-size:14px;margin-bottom:18px;
+  }
+  code{background:#0d131d;padding:2px 6px;border-radius:5px;
+       font:13px ui-monospace,Consolas,monospace}
+  a{color:var(--accent2)}
+  .unsupported{display:none;background:#2a1416;border:1px solid #7a3535;
+               color:#ffc9c9;border-radius:10px;padding:14px 16px;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+
+  <h1>MacroBox</h1>
+  <p class="sub">Install the firmware from this page. Nothing to download.</p>
+
+  <div class="unsupported" id="nope">
+    <b>This browser cannot flash devices.</b><br>
+    Web Serial is needed, which means <b>Chrome, Edge or Firefox on a
+    computer</b>. Phones and tablets cannot do this — iOS has no support at all.
+  </div>
+
+  <section>
+    <h2>1. Standard firmware</h2>
+    <p>Macro controller: keyboard, mouse and gamepad over Bluetooth. Works with
+       Windows, macOS, Linux, Android and Steam Deck.</p>
+    <ol>
+      <li>Plug MacroBox into this computer with a <b>data</b> USB cable
+          (a charge-only cable will not be detected)</li>
+      <li>Click <b>Install</b> and choose the device from the list</li>
+      <li>Wait about a minute. Do not unplug it.</li>
+    </ol>
+    <div class="btnrow">
+      <esp-web-install-button manifest="manifest-generic.json">
+        <button slot="activate">Install MacroBox</button>
+        <span slot="unsupported"></span>
+        <span slot="not-allowed">Serve this page over https to install.</span>
+      </esp-web-install-button>
+    </div>
+    <p class="note">
+      If no device appears, you may need a USB serial driver:
+      <a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers">CP210x</a>
+      or <a href="https://www.wch-ic.com/downloads/CH341SER_EXE.html">CH340/CH9102</a>.
+      Which one depends on the chip next to the USB socket.
+    </p>
+  </section>
+
+  <section>
+    <h2>2. After installing</h2>
+    <ol>
+      <li>Press the <b>MODE</b> button until the screen shows <code>EDIT</code></li>
+      <li>On your phone or PC, join the wifi <b>MacroBox</b>, password
+          <b>macrobox1234</b></li>
+      <li>The editor opens by itself, or go to
+          <a href="http://192.168.4.1">http://192.168.4.1</a></li>
+      <li>Build a program, press <b>Save</b></li>
+      <li>Press <b>MODE</b> to switch to <code>PLAY</code>, pair MacroBox from
+          your computer's Bluetooth settings, then press <b>RUN</b></li>
+    </ol>
+    <p class="note">
+      The three buttons: <b>MODE</b> switches wifi/bluetooth and turns the
+      device off when held. <b>RUN</b> starts and stops. <b>SLOT</b> picks
+      which program.
+    </p>
+  </section>
+
+  <section>
+    <h2>Source code</h2>
+    <p>MacroBox is open source. Everything on this page can be built from
+       source, and you are free to change it.</p>
+    <p class="note">
+      Replace this with your repository link, and keep the licence notices for
+      the libraries the firmware uses.
+    </p>
+  </section>
+
+</main>
+
+<script>
+  // Say why up front rather than letting the button quietly do nothing.
+  if (!('serial' in navigator)) document.getElementById('nope').style.display = 'block';
+</script>
+</body>
+</html>

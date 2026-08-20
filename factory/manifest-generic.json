@@ -1,0 +1,16 @@
+{
+  "name": "MacroBox",
+  "version": "1.0.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "factory-generic.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

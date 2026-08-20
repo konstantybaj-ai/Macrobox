@@ -1,0 +1,1 @@
+{"name":"Beanch shiny hunting","tracks":[[{"t":"loop","c":[{"t":"press","b":"A","hold":80,"gap":40},{"t":"wait","ms":100}]}],[{"t":"loop","c":[{"t":"stick","s":"L","dir":"down","x":0,"y":-100,"ms":1000}]}]]}

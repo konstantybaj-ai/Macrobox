@@ -1,0 +1,2214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0f17">
+<!-- The product name is not hardcoded here: it comes from the firmware's
+     /api/status, so rebranding is one file (src/branding.h) and the editor
+     follows automatically. -->
+<title>Macro Editor</title>
+<!--
+  ============================================================================
+  Everything is in this one file on purpose. When your phone is joined to the
+  board's access point it has no route to the internet, so a single external
+  request - a font, a CDN script, a favicon - would hang the page load. No
+  external references allowed, ever.
+  ============================================================================
+-->
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#141b27; --panel2:#1c2635; --line:#26334a;
+    --txt:#e6edf7; --dim:#8899b0; --accent:#4ade80; --accent2:#38bdf8;
+    --warn:#fbbf24; --bad:#f87171;
+    --press:#38bdf8; --wait:#a78bfa; --stick:#f472b6; --loop:#fbbf24; --hold:#34d399;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--txt);
+    font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    display:flex; flex-direction:column;
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  button,select,input{font:inherit;color:inherit}
+  button{border:0;background:none;cursor:pointer}
+
+  /* ---------------------------------------------------------------- header */
+  header{
+    background:var(--panel); border-bottom:1px solid var(--line);
+    padding:10px 12px; padding-top:calc(10px + env(safe-area-inset-top));
+    display:flex; align-items:center; gap:10px; flex:0 0 auto;
+  }
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--bad);flex:0 0 auto}
+  .dot.on{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+  .title{font-weight:650;letter-spacing:.2px}
+  .meta{margin-left:auto;font-size:12px;color:var(--dim);text-align:right;line-height:1.3}
+  .openapp{
+    padding:7px 11px;border-radius:9px;background:#16324a;border:1px solid #2b5479;
+    color:#bfe4ff;font-size:12px;font-weight:600;white-space:nowrap;
+  }
+  .openapp:active{transform:translateY(1px)}
+
+  /* ----------------------------------------------------------------- slots */
+  .slots{
+    display:flex;gap:6px;overflow-x:auto;padding:10px 12px;flex:0 0 auto;
+    background:var(--panel); border-bottom:1px solid var(--line);
+    scrollbar-width:none;
+  }
+  .slots::-webkit-scrollbar{display:none}
+  .slot{
+    flex:0 0 auto;min-width:64px;padding:7px 10px;border-radius:9px;
+    background:var(--panel2);border:1px solid var(--line);
+    font-size:12px;text-align:center;line-height:1.3;
+  }
+  .slot b{display:block;font-size:11px;color:var(--dim);font-weight:600}
+  .slot.used{border-color:#31507a}
+  .slot.sel{border-color:var(--accent2);background:#16283a}
+  .slot.run{border-color:var(--accent);background:#12281c}
+  .slot .nm{display:block;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* -------------------------------------------------------------- progress */
+  .progress{flex:0 0 auto;background:var(--panel);padding:0 12px 10px;display:none}
+  .progress.show{display:block}
+  .bar{height:6px;border-radius:3px;background:var(--panel2);overflow:hidden}
+  .bar>i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+  .prow{display:flex;font-size:12px;color:var(--dim);margin-top:5px;gap:10px}
+  .prow span:last-child{margin-left:auto}
+
+  /* ---------------------------------------------------------------- editor */
+  main{flex:1 1 auto;overflow-y:auto;padding:12px 12px 4px;-webkit-overflow-scrolling:touch}
+
+  .namerow{display:flex;gap:8px;margin-bottom:12px}
+  .namerow input{
+    flex:1;background:var(--panel);border:1px solid var(--line);
+    border-radius:9px;padding:10px 12px;
+  }
+
+  .hide{display:none !important}
+
+  /* view switcher: blocks / python / record */
+  .views{display:flex;gap:6px;margin-bottom:12px;
+         background:var(--panel);padding:4px;border-radius:11px;border:1px solid var(--line)}
+  .views button{flex:1;padding:9px 6px;border-radius:8px;font-size:13px;
+                color:var(--dim);font-weight:600}
+  .views button.sel{background:var(--panel2);color:var(--txt)}
+
+  .hint{font-size:12px;color:var(--dim);margin-bottom:10px;line-height:1.5}
+  .hint b{color:var(--txt)}
+  .diag{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);
+        font:11px/1.5 ui-monospace,Consolas,monospace;color:#6b7b93;
+        word-break:break-all}
+  .btnrow{display:flex;gap:8px;margin-top:10px}
+  .wide{flex:1;padding:12px;border-radius:10px;background:#16324a;
+        border:1px solid #2b5479;color:#bfe4ff;font-weight:600;font-size:14px}
+  .wide.ghost{background:var(--panel2);border-color:var(--line);color:var(--dim)}
+  .wide.go{background:#14331f;border-color:#2c6b43;color:#bdf3cf}
+  .wide.rec{background:#3a1a1a;border-color:#7a3535;color:#ffc9c9}
+
+  /* python editor */
+  #pycode{
+    width:100%;min-height:46vh;background:#0d131d;color:#d7e3f4;
+    border:1px solid var(--line);border-radius:10px;padding:12px;
+    font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;
+    resize:vertical;white-space:pre;overflow-wrap:normal;overflow-x:auto;
+  }
+  .pyerr{margin-top:10px;padding:10px 12px;border-radius:9px;
+         background:#2a1416;border:1px solid #7a3535;color:#ffc9c9;font-size:13px}
+  .ref{margin-top:14px;font-size:12px;color:var(--dim)}
+  .ref summary{cursor:pointer;padding:8px 0}
+  .ref pre{background:var(--panel);border:1px solid var(--line);border-radius:9px;
+           padding:12px;overflow-x:auto;font:12px/1.6 ui-monospace,Consolas,monospace;
+           color:var(--txt)}
+
+  /* on-screen controller */
+  .rectime{font:13px ui-monospace,Consolas,monospace;color:var(--dim);
+           text-align:center;margin:10px 0 4px}
+  .pad{margin-top:6px}
+  .pb{
+    background:var(--panel);border:1px solid var(--line);border-radius:11px;
+    color:var(--txt);font-size:14px;font-weight:600;
+    display:flex;align-items:center;justify-content:center;user-select:none;
+    touch-action:none;
+  }
+  .pb.on{background:var(--accent2);color:#03121d;border-color:var(--accent2)}
+  .shoulders{display:flex;gap:6px;margin-bottom:14px}
+  .shoulders .pb{flex:1;height:44px}
+  .shoulders .spacer{flex:2}
+  .mid{display:flex;justify-content:space-between;gap:16px}
+  .dpad,.face{
+    display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,46px);
+    gap:4px;flex:0 0 auto;
+  }
+  .dpad .up,.face .up      {grid-area:1/2}
+  .dpad .left,.face .left  {grid-area:2/1}
+  .dpad .right,.face .right{grid-area:2/3}
+  .dpad .down,.face .down  {grid-area:3/2}
+  .sysrow{display:flex;gap:6px;margin-top:14px;justify-content:center}
+  .sysrow .pb.sm{width:60px;height:38px;font-size:13px}
+  /* analog thumbsticks - drag anywhere inside the circle */
+  .sticks{display:flex;gap:18px;justify-content:center;margin-top:20px;flex-wrap:wrap}
+  .jsw{display:flex;flex-direction:column;align-items:center;gap:7px}
+  .jsbase{
+    width:132px;height:132px;border-radius:50%;
+    background:radial-gradient(circle at 50% 50%,var(--panel2) 0,var(--panel) 72%);
+    border:1px solid var(--line);position:relative;touch-action:none;
+    display:flex;align-items:center;justify-content:center;
+  }
+  /* faint crosshair so centre is findable by eye */
+  .jsbase::before,.jsbase::after{
+    content:'';position:absolute;background:var(--line);opacity:.5;
+  }
+  .jsbase::before{left:12%;right:12%;height:1px}
+  .jsbase::after{top:12%;bottom:12%;width:1px}
+  .jsknob{
+    width:52px;height:52px;border-radius:50%;background:var(--stick);
+    border:2px solid #ffffff22;position:relative;
+    transition:transform .08s ease-out;pointer-events:none;
+  }
+  .jsbase.act .jsknob{transition:none;box-shadow:0 0 14px var(--stick)}
+  .jslbl{font-size:12px;color:var(--dim)}
+  .jslbl b{color:var(--txt);font:12px ui-monospace,Consolas,monospace;margin-left:4px}
+
+  /* parallel track tabs */
+  .tracks{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+  .trk{
+    padding:7px 12px;border-radius:9px;background:var(--panel);
+    border:1px solid var(--line);font-size:13px;color:var(--dim);
+  }
+  .trk.sel{border-color:var(--accent2);color:var(--txt);background:#16283a}
+  .trk i{
+    font-style:normal;margin-left:6px;font-size:11px;opacity:.65;
+    background:var(--panel2);padding:1px 5px;border-radius:6px;
+  }
+  .trk.add{color:var(--accent);font-weight:700;padding:7px 14px}
+  .trk.del{margin-left:auto;color:var(--bad)}
+
+  .blk{
+    background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);
+    border-radius:10px;margin-bottom:8px;
+  }
+  .blk.t-press{border-left-color:var(--press)}
+  .blk.t-wait{border-left-color:var(--wait)}
+  .blk.t-stick{border-left-color:var(--stick)}
+  .blk.t-repeat,.blk.t-loop{border-left-color:var(--loop)}
+  .blk.t-hold,.blk.t-release{border-left-color:var(--hold)}
+  .blk.active{box-shadow:0 0 0 2px var(--accent) inset}
+
+  .bhead{display:flex;align-items:center;gap:8px;padding:9px 10px;flex-wrap:wrap}
+  .bname{font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--dim);
+         text-transform:uppercase;min-width:56px}
+  .bctl{margin-left:auto;display:flex;gap:2px}
+  .bctl button{padding:5px 8px;border-radius:7px;color:var(--dim);font-size:15px;line-height:1}
+  .bctl button:active{background:var(--panel2)}
+  .bctl .del:active{color:var(--bad)}
+
+  .f{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--dim)}
+  .f select,.f input{
+    background:var(--panel2);border:1px solid var(--line);border-radius:7px;
+    padding:6px 8px;font-size:13px;color:var(--txt);
+  }
+  .f input{width:64px;text-align:center}
+  .f input.xy{width:52px}
+
+  /* stick sliders - big touch targets, no keyboard needed for negatives */
+  .sld{display:flex;align-items:center;gap:10px;padding:0 12px 10px}
+  .sld .sl{font-size:12px;color:var(--dim);width:10px;flex:0 0 auto}
+  .sld b{font-size:12px;width:36px;text-align:right;color:var(--txt);
+         font-variant-numeric:tabular-nums;flex:0 0 auto}
+  .sld input[type=range]{flex:1;min-width:0;height:28px;accent-color:var(--stick);background:none}
+
+  .swap{padding:5px 9px;border-radius:7px;background:var(--panel2);
+        border:1px solid var(--line);font-size:11px;color:var(--dim);font-weight:600}
+  .swap:active{background:var(--line)}
+
+  /* modifier toggles on key blocks */
+  .chk{padding:5px 9px;border-radius:7px;background:var(--panel2);
+       border:1px solid var(--line);font-size:11px;color:var(--dim);
+       cursor:pointer;user-select:none}
+  .chk.on{background:#16324a;border-color:#2b5479;color:#bfe4ff}
+  .f input.txt,input.txt{
+    flex:1;min-width:120px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:7px;padding:6px 9px;font-size:13px;color:var(--txt);width:auto;
+  }
+
+  .palgrp{grid-column:1/-1;font-size:11px;color:var(--dim);font-weight:700;
+          letter-spacing:.7px;text-transform:uppercase;margin:10px 0 -2px}
+  .palgrp:first-child{margin-top:0}
+
+  .views.sub{margin-bottom:10px}
+  .views.sub button{font-size:12px;padding:8px 4px}
+
+  /* parallel track tabs */
+  .tracks{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+  .trk{
+    padding:7px 12px;border-radius:9px;background:var(--panel);
+    border:1px solid var(--line);font-size:13px;color:var(--dim);
+  }
+  .trk.sel{border-color:var(--accent2);color:var(--txt);background:#16283a}
+  .trk i{
+    font-style:normal;margin-left:6px;font-size:11px;opacity:.65;
+    background:var(--panel2);padding:1px 5px;border-radius:6px;
+  }
+  .trk.add{color:var(--accent);font-weight:700;padding:7px 14px}
+  .trk.del{margin-left:auto;color:var(--bad)}
+
+  .blk{
+    background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);
+    border-radius:10px;margin-bottom:8px;
+  }
+  .blk.t-press{border-left-color:var(--press)}
+  .blk.t-wait{border-left-color:var(--wait)}
+  .blk.t-stick{border-left-color:var(--stick)}
+  .blk.t-repeat,.blk.t-loop{border-left-color:var(--loop)}
+  .blk.t-hold,.blk.t-release{border-left-color:var(--hold)}
+  .blk.active{box-shadow:0 0 0 2px var(--accent) inset}
+
+  .bhead{display:flex;align-items:center;gap:8px;padding:9px 10px;flex-wrap:wrap}
+  .bname{font-size:11px;font-weight:700;letter-spacing:.8px;color:var(--dim);
+         text-transform:uppercase;min-width:56px}
+  .bctl{margin-left:auto;display:flex;gap:2px}
+  .bctl button{padding:5px 8px;border-radius:7px;color:var(--dim);font-size:15px;line-height:1}
+  .bctl button:active{background:var(--panel2)}
+  .bctl .del:active{color:var(--bad)}
+
+  .f{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--dim)}
+  .f select,.f input{
+    background:var(--panel2);border:1px solid var(--line);border-radius:7px;
+    padding:6px 8px;font-size:13px;color:var(--txt);
+  }
+  .f input{width:64px;text-align:center}
+  .f input.xy{width:52px}
+
+  /* stick sliders - big touch targets, no keyboard needed for negatives */
+  .sld{display:flex;align-items:center;gap:10px;padding:0 12px 10px}
+  .sld .sl{font-size:12px;color:var(--dim);width:10px;flex:0 0 auto}
+  .sld b{font-size:12px;width:36px;text-align:right;color:var(--txt);
+         font-variant-numeric:tabular-nums;flex:0 0 auto}
+  .sld input[type=range]{flex:1;min-width:0;height:28px;accent-color:var(--stick);background:none}
+
+  .swap{padding:5px 9px;border-radius:7px;background:var(--panel2);
+        border:1px solid var(--line);font-size:11px;color:var(--dim);font-weight:600}
+  .swap:active{background:var(--line)}
+
+  /* modifier toggles on key blocks */
+  .chk{padding:5px 9px;border-radius:7px;background:var(--panel2);
+       border:1px solid var(--line);font-size:11px;color:var(--dim);
+       cursor:pointer;user-select:none}
+  .chk.on{background:#16324a;border-color:#2b5479;color:#bfe4ff}
+  .f input.txt,input.txt{
+    flex:1;min-width:120px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:7px;padding:6px 9px;font-size:13px;color:var(--txt);width:auto;
+  }
+
+  .palgrp{grid-column:1/-1;font-size:11px;color:var(--dim);font-weight:700;
+          letter-spacing:.7px;text-transform:uppercase;margin:10px 0 -2px}
+  .palgrp:first-child{margin-top:0}
+
+  .views.sub{margin-bottom:10px}
+  .views.sub button{font-size:12px;padding:8px 4px}
+
+  /* macro vs controller: the top-level choice, so it reads heavier */
+  .views.appmode{margin-bottom:10px;background:var(--panel2)}
+  .views.appmode button{font-size:14px;padding:11px 6px}
+  .views.appmode button.sel{background:#16324a;color:#bfe4ff}
+
+  .livebar{
+    display:flex;align-items:center;gap:10px;padding:12px 14px;
+    background:var(--panel);border:1px solid var(--line);border-radius:11px;
+    font-size:13px;margin-bottom:12px;line-height:1.5;
+  }
+  .livebar .dot{width:9px;height:9px;flex:0 0 auto}
+  .dot.warn{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+  #livepad.disabled{opacity:.35;pointer-events:none;filter:grayscale(1)}
+
+  /* keyboard + mouse capture surface */
+  .captop{
+    margin-top:10px;min-height:150px;border-radius:12px;
+    background:var(--panel);border:2px dashed var(--line);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:8px;cursor:crosshair;outline:none;user-select:none;text-align:center;padding:16px;
+  }
+  .captop:focus{border-color:var(--accent2);border-style:solid;background:#12202e}
+  .capmsg{font-size:13px;color:var(--dim)}
+  .captop:focus .capmsg{color:var(--accent2)}
+  .caplast{font:12px ui-monospace,Consolas,monospace;color:var(--txt);min-height:16px}
+
+  .kids{padding:0 8px 8px 16px;border-left:1px dashed var(--line);margin-left:14px}
+  .addk{
+    width:100%;padding:8px;border:1px dashed var(--line);border-radius:9px;
+    color:var(--dim);font-size:13px;margin-top:2px;
+  }
+  .addk:active{background:var(--panel2)}
+
+  .empty{text-align:center;color:var(--dim);padding:36px 16px;font-size:14px}
+  .empty b{display:block;color:var(--txt);margin-bottom:6px;font-size:16px}
+
+  /* -------------------------------------------------------------- toolbar */
+  footer{
+    flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line);
+    padding:10px 12px; padding-bottom:calc(10px + env(safe-area-inset-bottom));
+    display:flex;gap:8px;
+  }
+  footer button{
+    flex:1;padding:13px 8px;border-radius:10px;background:var(--panel2);
+    border:1px solid var(--line);font-weight:600;font-size:14px;
+  }
+  footer button:active{transform:translateY(1px)}
+  footer .primary{background:#16324a;border-color:#2b5479;color:#bfe4ff}
+  footer .go{background:#14331f;border-color:#2c6b43;color:#bdf3cf}
+  footer .stop{background:#3a1a1a;border-color:#7a3535;color:#ffc9c9}
+
+  /* --------------------------------------------------------------- sheets */
+  .scrim{position:fixed;inset:0;background:#000a;display:none;z-index:20}
+  .scrim.show{display:block}
+  .sheet{
+    position:fixed;left:0;right:0;bottom:0;z-index:21;
+    background:var(--panel);border-top:1px solid var(--line);
+    border-radius:16px 16px 0 0;padding:14px 12px;
+    padding-bottom:calc(14px + env(safe-area-inset-bottom));
+    transform:translateY(110%);transition:transform .18s ease-out;
+    max-height:80vh;overflow-y:auto;
+  }
+  .sheet.show{transform:none}
+  .sheet h3{margin:0 0 10px;font-size:14px;color:var(--dim);font-weight:600}
+  .pal{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .pal button{
+    padding:14px 10px;border-radius:11px;background:var(--panel2);
+    border:1px solid var(--line);text-align:left;
+  }
+  .pal button i{display:block;font-style:normal;font-size:11px;color:var(--dim);margin-top:3px}
+
+  .toast{
+    position:fixed;left:50%;bottom:88px;transform:translate(-50%,20px);
+    background:#000d;border:1px solid var(--line);border-radius:9px;
+    padding:9px 14px;font-size:13px;opacity:0;transition:.2s;z-index:30;
+    pointer-events:none;max-width:88vw;text-align:center;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .toast.bad{border-color:var(--bad);color:#ffd5d5}
+
+  /* ---------------------------------------------------------------- desktop
+     The layout is phone-first. On a wide screen it would otherwise be a thin
+     column down the middle of a 27" monitor, so above 900px the content gets
+     a sensible width, the palette becomes four columns, and the footer
+     buttons stop stretching to the full width of the screen. */
+  @media (min-width: 900px){
+    header, .slots, .progress, main, footer{
+      max-width:1000px; margin-left:auto; margin-right:auto; width:100%;
+    }
+    header{border-radius:0 0 12px 12px}
+    main{padding:20px 16px 8px}
+    body{background:#080b11}
+
+    .pal{grid-template-columns:repeat(4,1fr)}
+    .sheet{max-width:1000px; left:50%; transform:translate(-50%,110%);
+           border-radius:16px 16px 0 0}
+    .sheet.show{transform:translate(-50%,0)}
+
+    footer{border-radius:12px 12px 0 0}
+    footer button{max-width:220px}
+
+    #pycode{min-height:56vh; font-size:14px}
+    .captop{min-height:220px}
+    .blk{max-width:none}
+    .jsbase{width:160px;height:160px}
+    .jsknob{width:60px;height:60px}
+  }
+
+  /* Pointer-based devices get hover feedback; touch devices must not, or the
+     highlight sticks after every tap. */
+  @media (hover: hover){
+    .pb:hover, .slot:hover, .trk:hover, .pal button:hover{border-color:#3a4d6b}
+    .pal button:hover{background:#1c2635}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="dot" id="dot"></span>
+  <span class="title" id="brand">Macro Editor</span>
+  <!-- When Android opens this from the "Manage router" notification it runs in
+       a stripped-down window: no tabs, no address bar, and websockets are
+       often blocked. This hands the page to the real browser. -->
+  <button class="openapp" id="openapp" title="Open in your browser">Open app ↗</button>
+  <span class="meta" id="meta">connecting…</span>
+</header>
+
+<div class="slots" id="slots"></div>
+
+<div class="progress" id="progress">
+  <div class="bar"><i id="barfill"></i></div>
+  <div class="prow">
+    <span id="pstep">step 0/0</span>
+    <span id="ploops"></span>
+    <span id="ptime">0:00</span>
+  </div>
+</div>
+
+<main>
+  <div class="namerow">
+    <input id="pname" placeholder="program name" maxlength="23">
+  </div>
+
+  <div class="views" id="views">
+    <button data-v="blocks" class="sel">Blocks</button>
+    <button data-v="code">Python</button>
+    <button data-v="rec">Record</button>
+  </div>
+
+  <!-- ---------------------------------------------------------- blocks -->
+  <div id="pane-blocks">
+    <div class="tracks" id="tracks"></div>
+    <div id="list"></div>
+  </div>
+
+  <!-- ---------------------------------------------------------- python -->
+  <div id="pane-code" class="hide">
+    <div class="hint">The whole program as Python. Edit it, paste someone
+      else's, or copy yours to share. <b>Apply</b> turns it back into blocks.</div>
+    <textarea id="pycode" spellcheck="false" autocapitalize="off"
+              autocorrect="off" autocomplete="off"></textarea>
+    <div id="pyerr" class="pyerr hide"></div>
+    <div class="btnrow">
+      <button id="pyapply" class="wide">Apply to blocks</button>
+      <button id="pycopy"  class="wide ghost">Copy</button>
+    </div>
+    <details class="ref">
+      <summary>What can I write?</summary>
+<pre>press("A", hold=80)        tap a button
+hold("ZL")                 press and keep holding
+release("ZL")              let go   (release() = all)
+wait(500)                  do nothing, milliseconds
+stick("L", "up", ms=1000)  8 directions
+stick_xy("L", x=-100, y=50, ms=800)
+
+for _ in range(5):         repeat 5 times
+    press("B")
+
+while True:                repeat forever
+    press("A")
+
+# ===== Track 2 =====     everything below runs at
+press("X")                 the same time as track 1</pre>
+    </details>
+  </div>
+
+  <!-- ---------------------------------------------------------- record -->
+  <div id="pane-rec" class="hide">
+    <div class="hint" id="gpstate">Press buttons below and they become code.
+      Plug in a real controller and it will be used instead.</div>
+
+    <div class="views sub" id="recmode">
+      <button data-m="pad" class="sel">Controller</button>
+      <button data-m="kbd">Keyboard + Mouse</button>
+    </div>
+
+    <div class="btnrow">
+      <button id="recbtn" class="wide go">● Record</button>
+      <button id="recins" class="wide ghost">Insert</button>
+    </div>
+    <div class="rectime" id="rectime">just press the pad — recording starts by itself</div>
+
+    <!-- keyboard + mouse capture ------------------------------------------->
+    <div id="kbdcap" class="hide">
+      <div class="hint">Click the box below, then type. Every key, mouse move
+        and click is recorded. <b>Esc</b> leaves the box.</div>
+      <div class="captop" id="captop" tabindex="0">
+        <div class="capmsg" id="capmsg">click here to capture</div>
+        <div class="caplast" id="caplast"></div>
+      </div>
+    </div>
+
+    <div class="pad" id="padwrap">
+      <div class="shoulders">
+        <button class="pb" data-b="ZL">ZL</button>
+        <button class="pb" data-b="L">L</button>
+        <span class="spacer"></span>
+        <button class="pb" data-b="R">R</button>
+        <button class="pb" data-b="ZR">ZR</button>
+      </div>
+
+      <div class="mid">
+        <div class="dpad">
+          <button class="pb up"    data-b="UP">▲</button>
+          <button class="pb left"  data-b="LEFT">◀</button>
+          <button class="pb right" data-b="RIGHT">▶</button>
+          <button class="pb down"  data-b="DOWN">▼</button>
+        </div>
+        <div class="face">
+          <button class="pb up"    data-b="X">X</button>
+          <button class="pb left"  data-b="Y">Y</button>
+          <button class="pb right" data-b="A">A</button>
+          <button class="pb down"  data-b="B">B</button>
+        </div>
+      </div>
+
+      <div class="sysrow">
+        <button class="pb sm" data-b="MINUS">−</button>
+        <button class="pb sm" data-b="CAPTURE">◉</button>
+        <button class="pb sm" data-b="HOME">⌂</button>
+        <button class="pb sm" data-b="PLUS">+</button>
+      </div>
+
+      <div class="sticks">
+        <div class="jsw">
+          <div class="jsbase" data-s="L"><div class="jsknob"></div></div>
+          <span class="jslbl">left <b id="valL">0, 0</b></span>
+        </div>
+        <div class="jsw">
+          <div class="jsbase" data-s="R"><div class="jsknob"></div></div>
+          <span class="jslbl">right <b id="valR">0, 0</b></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <button class="primary" id="btnAdd">+ Block</button>
+  <button id="btnSave">Save</button>
+  <button class="go"   id="btnRun">Run</button>
+  <button class="stop" id="btnStop">Stop</button>
+</footer>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet">
+  <h3 id="sheetTitle">Add a block</h3>
+  <div class="pal" id="pal"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+// ============================================================================
+//  Model
+// ============================================================================
+//  A program is { name, blocks:[...] } and a block is one of:
+//    {t:'press',   b:'A', hold:80, gap:40}
+//    {t:'hold',    b:'ZL'}
+//    {t:'release', b:'ZL'}          (empty b = release everything)
+//    {t:'wait',    ms:500}
+//    {t:'stick',   s:'L', x:0, y:100, ms:1000}
+//    {t:'repeat',  n:5, c:[...]}
+//    {t:'loop',    c:[...]}          repeat forever
+//  This is exactly what the firmware parses - no translation layer anywhere.
+// ============================================================================
+
+const BUTTONS = ['A','B','X','Y','L','R','ZL','ZR','PLUS','MINUS','HOME',
+                 'CAPTURE','LSTICK','RSTICK','UP','DOWN','LEFT','RIGHT'];
+
+// The eight compass directions. Diagonals use 71 rather than 100 so that the
+// stick's total deflection stays the same in every direction - pushing exactly
+// north-east should not be 1.41x harder than pushing north.
+const DIRS = {
+  'up':         {x:   0, y:  100, label:'up'},
+  'up-right':   {x:  71, y:   71, label:'up + right'},
+  'right':      {x: 100, y:    0, label:'right'},
+  'down-right': {x:  71, y:  -71, label:'down + right'},
+  'down':       {x:   0, y: -100, label:'down'},
+  'down-left':  {x: -71, y:  -71, label:'down + left'},
+  'left':       {x:-100, y:    0, label:'left'},
+  'up-left':    {x: -71, y:   71, label:'up + left'},
+};
+
+// Keys the editor offers. Values are what the firmware's keyUsageFromName()
+// understands; single characters go through the character table.
+const KEYS = [
+  'a','b','c','d','e','f','g','h','i','j','k','l','m',
+  'n','o','p','q','r','s','t','u','v','w','x','y','z',
+  '1','2','3','4','5','6','7','8','9','0',
+  'space','enter','tab','esc','backspace','delete',
+  'up','down','left','right','home','end','pageup','pagedown','insert',
+  'f1','f2','f3','f4','f5','f6','f7','f8','f9','f10','f11','f12',
+];
+const MODS = ['ctrl','shift','alt','gui'];
+const MOUSE_BTNS = ['left','right','middle'];
+
+const PALETTE = [
+  {id:'press',   label:'Press',        hint:'tap a gamepad button', grp:'pad'},
+  {id:'wait',    label:'Wait',         hint:'do nothing for a while', grp:'flow'},
+  {id:'repeat',  label:'Repeat',       hint:'run blocks N times', grp:'flow'},
+  {id:'loop',    label:'Loop forever', hint:'until you press stop', grp:'flow'},
+  {id:'stick',   label:'Stick',        hint:'8 directions - simple', grp:'pad'},
+  {id:'stickxy', label:'Stick X/Y',    hint:'exact position', grp:'pad'},
+  {id:'hold',    label:'Hold',         hint:'press and keep holding', grp:'pad'},
+  {id:'release', label:'Release',      hint:'let go again', grp:'pad'},
+  {id:'key',     label:'Key',          hint:'tap a keyboard key', grp:'kbd'},
+  {id:'type',    label:'Type text',    hint:'write a whole word', grp:'kbd'},
+  {id:'key_down',label:'Key hold',     hint:'hold a key down', grp:'kbd'},
+  {id:'key_up',  label:'Key release',  hint:'let a key go', grp:'kbd'},
+  {id:'mouse_move',  label:'Mouse move',  hint:'move the pointer', grp:'mouse'},
+  {id:'mouse_click', label:'Mouse click', hint:'left / right / middle', grp:'mouse'},
+  {id:'mouse_scroll',label:'Scroll',      hint:'wheel up or down', grp:'mouse'},
+];
+
+const GROUPS = [
+  {id:'flow',  label:'Timing and loops'},
+  {id:'kbd',   label:'Keyboard'},
+  {id:'mouse', label:'Mouse'},
+  {id:'pad',   label:'Gamepad'},
+];
+
+// Both stick blocks produce the same {t:'stick'} the firmware already
+// understands. The extra "dir" field is only a hint to this editor about which
+// way to draw it, and the firmware ignores fields it does not know.
+function makeBlock(id){
+  switch(id){
+    case 'press':   return {t:'press',   b:'A', hold:80, gap:40};
+    case 'hold':    return {t:'hold',    b:'ZL'};
+    case 'release': return {t:'release', b:'ZL'};
+    case 'wait':    return {t:'wait',    ms:500};
+    case 'stick':   return {t:'stick',   s:'L', dir:'up', x:0, y:100, ms:1000};
+    case 'stickxy': return {t:'stick',   s:'L', x:0, y:100, ms:1000};
+    case 'repeat':  return {t:'repeat',  n:5, c:[]};
+    case 'loop':    return {t:'loop',    c:[]};
+    case 'key':      return {t:'key',      k:'a', hold:40, gap:40};
+    case 'key_down': return {t:'key_down', k:'shift'};
+    case 'key_up':   return {t:'key_up',   k:''};
+    case 'type':     return {t:'type',     t2:'hello', hold:25, gap:25};
+    case 'mouse_move':   return {t:'mouse_move',   x:100, y:0, ms:300};
+    case 'mouse_click':  return {t:'mouse_click',  b:'left', hold:40, gap:40};
+    case 'mouse_scroll': return {t:'mouse_scroll', n:-1, steps:3};
+  }
+}
+
+// A key spec is "ctrl+shift+a": zero or more modifiers plus at most one key.
+function splitKeySpec(spec){
+  const parts = String(spec || '').split('+').map(s => s.trim()).filter(Boolean);
+  const mods = parts.filter(p => MODS.includes(p.toLowerCase()))
+                    .map(p => p.toLowerCase());
+  const key  = parts.find(p => !MODS.includes(p.toLowerCase())) || '';
+  return {mods, key};
+}
+function joinKeySpec(mods, key){
+  return mods.concat(key ? [key] : []).join('+');
+}
+
+const MAX_TRACKS = 4;
+
+const S = {
+  slot: 0,
+  name: '',
+  tracks: [[]],      // each track is a list of blocks, all running at once
+  track: 0,          // which one is on screen
+  status: {},
+  dirty: false,
+  addPath: null,     // where the palette should insert
+  view: 'blocks',    // blocks | code | rec
+};
+
+const curBlocks = () => S.tracks[S.track];
+
+// ============================================================================
+//  Path helpers - a path is an array of indices, e.g. [2,0] = 1st child of 3rd
+// ============================================================================
+function listAt(path){
+  let list = curBlocks();
+  for (const i of path) list = list[i].c;
+  return list;
+}
+function parentOf(path){ return listAt(path.slice(0,-1)); }
+function blockAt(path){ return parentOf(path)[path[path.length-1]]; }
+
+function moveBlock(path, dir){
+  const list = parentOf(path), i = path[path.length-1], j = i + dir;
+  if (j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  markDirty(); render();
+}
+function deleteBlock(path){
+  parentOf(path).splice(path[path.length-1], 1);
+  markDirty(); render();
+}
+function markDirty(){ S.dirty = true; saveLocal(); }
+
+// ============================================================================
+//  Rendering
+// ============================================================================
+const el = id => document.getElementById(id);
+
+function fieldNum(val, min, max, onChange, cls){
+  const i = document.createElement('input');
+  i.type = 'number'; i.value = val; i.min = min; i.max = max;
+  i.inputMode = 'numeric';
+  if (cls) i.className = cls;
+  i.onchange = () => {
+    let v = parseInt(i.value, 10);
+    if (isNaN(v)) v = min;
+    v = Math.max(min, Math.min(max, v));
+    i.value = v; onChange(v); markDirty();
+  };
+  return i;
+}
+
+function fieldSel(options, val, onChange){
+  const s = document.createElement('select');
+  for (const o of options){
+    const op = document.createElement('option');
+    op.value = o; op.textContent = o;
+    if (o === val) op.selected = true;
+    s.appendChild(op);
+  }
+  s.onchange = () => { onChange(s.value); markDirty(); };
+  return s;
+}
+
+// A slider, not a number box. On a phone the numeric keypad has no minus key,
+// so -100 is simply untypable in an <input inputmode="numeric">. A range input
+// covers the whole -100..100 span with a thumb and no keyboard at all.
+function fieldSlider(label, val, onChange){
+  const row = document.createElement('div');
+  row.className = 'sld';
+
+  const lab = document.createElement('span');
+  lab.className = 'sl';
+  lab.textContent = label;
+
+  const inp = document.createElement('input');
+  inp.type = 'range';
+  inp.min = -100; inp.max = 100; inp.step = 1;
+  inp.value = val;
+
+  const out = document.createElement('b');
+  out.textContent = val;
+
+  inp.oninput  = () => { out.textContent = inp.value; };
+  inp.onchange = () => { onChange(parseInt(inp.value, 10)); markDirty(); };
+
+  row.append(lab, inp, out);
+  return row;
+}
+
+// Which of the eight directions is this x/y closest to? Used when switching a
+// block from advanced back to simple so it lands somewhere sensible.
+function nearestDir(x, y){
+  let best = 'up', bestDist = Infinity;
+  for (const k in DIRS){
+    const dx = DIRS[k].x - x, dy = DIRS[k].y - y;
+    const d = dx * dx + dy * dy;
+    if (d < bestDist){ bestDist = d; best = k; }
+  }
+  return best;
+}
+
+function wrap(label, node){
+  const w = document.createElement('span');
+  w.className = 'f';
+  if (label) w.appendChild(document.createTextNode(label));
+  w.appendChild(node);
+  return w;
+}
+
+function renderBlock(b, path){
+  const card = document.createElement('div');
+  card.className = 'blk t-' + b.t;
+
+  const head = document.createElement('div');
+  head.className = 'bhead';
+
+  const nm = document.createElement('span');
+  nm.className = 'bname';
+  nm.textContent = b.t === 'loop' ? 'loop' : b.t;
+  head.appendChild(nm);
+
+  // ---- per-type fields ------------------------------------------------------
+  if (b.t === 'press'){
+    head.appendChild(wrap('', fieldSel(BUTTONS, b.b, v => b.b = v)));
+    head.appendChild(wrap('hold', fieldNum(b.hold, 10, 30000, v => b.hold = v)));
+    head.appendChild(document.createTextNode('ms'));
+  }
+  else if (b.t === 'hold'){
+    head.appendChild(wrap('', fieldSel(BUTTONS, b.b, v => b.b = v)));
+  }
+  else if (b.t === 'release'){
+    head.appendChild(wrap('', fieldSel(['ALL'].concat(BUTTONS),
+                                       b.b || 'ALL',
+                                       v => b.b = (v === 'ALL' ? '' : v))));
+  }
+  else if (b.t === 'wait'){
+    head.appendChild(wrap('', fieldNum(b.ms, 0, 30000, v => b.ms = v)));
+    head.appendChild(document.createTextNode('ms'));
+  }
+  else if (b.t === 'stick'){
+    head.appendChild(wrap('', fieldSel(['L','R'], b.s, v => b.s = v)));
+
+    if (b.dir !== undefined){
+      // ---- simple: one of eight directions --------------------------------
+      const names  = Object.keys(DIRS);
+      const labels = names.map(k => DIRS[k].label);
+      const sel = fieldSel(labels, (DIRS[b.dir] || DIRS.up).label, lbl => {
+        const key = names[labels.indexOf(lbl)];
+        b.dir = key;
+        b.x = DIRS[key].x;
+        b.y = DIRS[key].y;
+      });
+      head.appendChild(wrap('', sel));
+    }
+    head.appendChild(wrap('for', fieldNum(b.ms, 0, 30000, v => b.ms = v)));
+    head.appendChild(document.createTextNode('ms'));
+
+    // Toggle between the two presentations without losing the block.
+    const swap = document.createElement('button');
+    swap.className = 'swap';
+    swap.textContent = b.dir !== undefined ? 'X/Y' : '8-way';
+    swap.onclick = () => {
+      if (b.dir !== undefined) {
+        delete b.dir;                       // -> advanced, keep current x/y
+      } else {
+        b.dir = nearestDir(b.x, b.y);       // -> simple, snap to the closest
+        b.x = DIRS[b.dir].x;
+        b.y = DIRS[b.dir].y;
+      }
+      markDirty(); render();
+    };
+    head.appendChild(swap);
+  }
+  else if (b.t === 'repeat'){
+    head.appendChild(wrap('', fieldNum(b.n, 1, 10000, v => b.n = v)));
+    head.appendChild(document.createTextNode('times'));
+  }
+  // ---- keyboard -------------------------------------------------------------
+  else if (b.t === 'key' || b.t === 'key_down' || b.t === 'key_up'){
+    const spec = splitKeySpec(b.k);
+    const allowEmpty = (b.t === 'key_up');
+
+    for (const m of MODS){
+      const lab = document.createElement('label');
+      lab.className = 'chk' + (spec.mods.includes(m) ? ' on' : '');
+      lab.textContent = m;
+      lab.onclick = () => {
+        const s = splitKeySpec(b.k);
+        const i = s.mods.indexOf(m);
+        if (i >= 0) s.mods.splice(i, 1); else s.mods.push(m);
+        b.k = joinKeySpec(s.mods, s.key);
+        markDirty(); render();
+      };
+      head.appendChild(lab);
+    }
+
+    const opts = allowEmpty ? ['(all)'].concat(KEYS) : KEYS;
+    const cur  = spec.key || (allowEmpty ? '(all)' : 'a');
+    head.appendChild(wrap('', fieldSel(opts, cur, v => {
+      const s = splitKeySpec(b.k);
+      b.k = joinKeySpec(s.mods, v === '(all)' ? '' : v);
+    })));
+
+    if (b.t === 'key'){
+      head.appendChild(wrap('hold', fieldNum(b.hold, 5, 30000, v => b.hold = v)));
+      head.appendChild(document.createTextNode('ms'));
+    }
+  }
+  else if (b.t === 'type'){
+    const i = document.createElement('input');
+    i.type = 'text';
+    i.className = 'txt';
+    i.value = b.t2 || '';
+    i.placeholder = 'text to type';
+    i.oninput = () => { b.t2 = i.value; markDirty(); };
+    head.appendChild(i);
+  }
+  // ---- mouse ----------------------------------------------------------------
+  else if (b.t === 'mouse_move'){
+    head.appendChild(wrap('x', fieldNum(b.x, -20000, 20000, v => b.x = v, 'xy')));
+    head.appendChild(wrap('y', fieldNum(b.y, -20000, 20000, v => b.y = v, 'xy')));
+    head.appendChild(wrap('over', fieldNum(b.ms, 0, 30000, v => b.ms = v)));
+    head.appendChild(document.createTextNode('ms'));
+  }
+  else if (b.t === 'mouse_click'){
+    head.appendChild(wrap('', fieldSel(MOUSE_BTNS, b.b, v => b.b = v)));
+    head.appendChild(wrap('hold', fieldNum(b.hold, 5, 30000, v => b.hold = v)));
+    head.appendChild(document.createTextNode('ms'));
+  }
+  else if (b.t === 'mouse_scroll'){
+    head.appendChild(wrap('', fieldNum(b.n, -127, 127, v => b.n = v, 'xy')));
+    head.appendChild(wrap('x', fieldNum(b.steps, 1, 500, v => b.steps = v, 'xy')));
+  }
+
+  // ---- move / delete --------------------------------------------------------
+  const ctl = document.createElement('div');
+  ctl.className = 'bctl';
+  const up = document.createElement('button'); up.textContent = '↑';
+  up.onclick = () => moveBlock(path, -1);
+  const dn = document.createElement('button'); dn.textContent = '↓';
+  dn.onclick = () => moveBlock(path, +1);
+  const rm = document.createElement('button'); rm.textContent = '×';
+  rm.className = 'del';
+  rm.onclick = () => deleteBlock(path);
+  ctl.append(up, dn, rm);
+  head.appendChild(ctl);
+
+  card.appendChild(head);
+
+  // ---- advanced stick: two sliders on their own row -------------------------
+  if (b.t === 'stick' && b.dir === undefined){
+    card.appendChild(fieldSlider('x', b.x, v => b.x = v));
+    card.appendChild(fieldSlider('y', b.y, v => b.y = v));
+  }
+
+  // ---- children -------------------------------------------------------------
+  if (b.c){
+    const kids = document.createElement('div');
+    kids.className = 'kids';
+    b.c.forEach((kid, i) => kids.appendChild(renderBlock(kid, path.concat(i))));
+    const add = document.createElement('button');
+    add.className = 'addk';
+    add.textContent = '+ block inside';
+    add.onclick = () => openPalette(path.concat(b.c.length));
+    kids.appendChild(add);
+    card.appendChild(kids);
+  }
+  return card;
+}
+
+// Tracks run at the same time, so track 2 can hold a direction while track 1
+// hammers a button - the thing a single sequence cannot do.
+function renderTracks(){
+  const box = el('tracks');
+  box.innerHTML = '';
+
+  S.tracks.forEach((blocks, i) => {
+    const b = document.createElement('button');
+    b.className = 'trk' + (i === S.track ? ' sel' : '');
+    b.textContent = 'Track ' + (i + 1);
+    if (blocks.length) {
+      const n = document.createElement('i');
+      n.textContent = blocks.length;
+      b.appendChild(n);
+    }
+    b.onclick = () => { S.track = i; render(); };
+    box.appendChild(b);
+  });
+
+  if (S.tracks.length < MAX_TRACKS){
+    const add = document.createElement('button');
+    add.className = 'trk add';
+    add.textContent = '+';
+    add.onclick = () => {
+      S.tracks.push([]);
+      S.track = S.tracks.length - 1;
+      markDirty(); render();
+    };
+    box.appendChild(add);
+  }
+
+  if (S.tracks.length > 1){
+    const del = document.createElement('button');
+    del.className = 'trk del';
+    del.textContent = 'x';
+    del.title = 'delete this track';
+    del.onclick = () => {
+      if (curBlocks().length &&
+          !confirm('Delete Track ' + (S.track + 1) + ' and its blocks?')) return;
+      S.tracks.splice(S.track, 1);
+      if (S.track >= S.tracks.length) S.track = S.tracks.length - 1;
+      markDirty(); render();
+    };
+    box.appendChild(del);
+  }
+}
+
+function render(){
+  const list = el('list');
+  list.innerHTML = '';
+
+  const blocks = curBlocks();
+  if (blocks.length === 0){
+    const e = document.createElement('div');
+    e.className = 'empty';
+    e.innerHTML = '<b>Empty track</b>Tap <b style="display:inline">+ Block</b> ' +
+                  'to start building a sequence.';
+    list.appendChild(e);
+  } else {
+    blocks.forEach((b, i) => list.appendChild(renderBlock(b, [i])));
+  }
+  el('pname').value = S.name;
+  renderTracks();
+  renderSlots();
+}
+
+function renderSlots(){
+  const box = el('slots');
+  box.innerHTML = '';
+  const slots = S.status.slots || [];
+  for (let i = 0; i < 10; i++){
+    const info = slots[i] || {used:false, name:''};
+    const b = document.createElement('button');
+    b.className = 'slot' + (info.used ? ' used' : '')
+                + (i === S.slot ? ' sel' : '')
+                + (S.status.running && S.status.runSlot === i ? ' run' : '');
+    b.innerHTML = '<b>' + (i + 1) + '</b>';
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = info.used ? info.name : '–';
+    b.appendChild(nm);
+    b.onclick = () => selectSlot(i);
+    box.appendChild(b);
+  }
+}
+
+// ============================================================================
+//  Palette sheet
+// ============================================================================
+function openPalette(path){
+  S.addPath = path;
+  const pal = el('pal');
+  pal.innerHTML = '';
+
+  // Grouped, because a flat list of fifteen block types is a wall.
+  for (const g of GROUPS){
+    const items = PALETTE.filter(p => p.grp === g.id);
+    if (!items.length) continue;
+
+    const h = document.createElement('div');
+    h.className = 'palgrp';
+    h.textContent = g.label;
+    pal.appendChild(h);
+
+    for (const p of items){
+      const b = document.createElement('button');
+      b.innerHTML = p.label + '<i>' + p.hint + '</i>';
+      b.onclick = () => {
+        const list = listAt(S.addPath.slice(0, -1));
+        list.splice(S.addPath[S.addPath.length - 1], 0, makeBlock(p.id));
+        closeSheet(); markDirty(); render();
+      };
+      pal.appendChild(b);
+    }
+  }
+  el('scrim').classList.add('show');
+  el('sheet').classList.add('show');
+}
+function closeSheet(){
+  el('scrim').classList.remove('show');
+  el('sheet').classList.remove('show');
+}
+
+// ============================================================================
+//  Toast
+// ============================================================================
+let toastTimer = null;
+function toast(msg, bad){
+  const t = el('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.className = 'toast', 2300);
+}
+
+// ============================================================================
+//  Local backup - so a dropped wifi link never costs you your work
+// ============================================================================
+// Older saves used a single "blocks" list. Accept both shapes so nothing that
+// was already stored on the device is lost.
+function toTracks(obj){
+  if (!obj) return [[]];
+  if (Array.isArray(obj.tracks) && obj.tracks.length) return obj.tracks;
+  if (Array.isArray(obj.blocks)) return [obj.blocks];
+  return [[]];
+}
+
+function saveLocal(){
+  try {
+    localStorage.setItem('swremote.draft.' + S.slot,
+                         JSON.stringify({name:S.name, tracks:S.tracks}));
+  } catch(e){}
+}
+function loadLocal(slot){
+  try {
+    const raw = localStorage.getItem('swremote.draft.' + slot);
+    return raw ? JSON.parse(raw) : null;
+  } catch(e){ return null; }
+}
+
+// ============================================================================
+//  Blocks  ->  Python
+// ============================================================================
+//  The text form is real Python syntax: an ordinary interpreter would parse it
+//  happily given the right function definitions. That matters because the point
+//  is sharing - somebody can paste a program from a forum without this editor
+//  mangling it, and read what it does before running it.
+// ============================================================================
+
+function pyStr(s){ return '"' + String(s).replace(/"/g, '\\"') + '"'; }
+
+function blockToPy(b, depth, out){
+  const pad = '    '.repeat(depth);
+
+  switch(b.t){
+    case 'press': {
+      let a = pyStr(b.b);
+      if (b.hold !== undefined && b.hold !== 80) a += ', hold=' + b.hold;
+      if (b.gap  !== undefined && b.gap  !== 40) a += ', gap='  + b.gap;
+      out.push(pad + 'press(' + a + ')');
+      break;
+    }
+    case 'hold':
+      out.push(pad + 'hold(' + pyStr(b.b) + ')');
+      break;
+    case 'release':
+      out.push(pad + 'release(' + (b.b ? pyStr(b.b) : '') + ')');
+      break;
+    case 'wait':
+      out.push(pad + 'wait(' + b.ms + ')');
+      break;
+    case 'stick':
+      if (b.dir !== undefined)
+        out.push(pad + 'stick(' + pyStr(b.s) + ', ' + pyStr(b.dir) + ', ms=' + b.ms + ')');
+      else
+        out.push(pad + 'stick_xy(' + pyStr(b.s) + ', x=' + b.x + ', y=' + b.y +
+                 ', ms=' + b.ms + ')');
+      break;
+    case 'key': {
+      let a = pyStr(b.k);
+      if (b.hold !== undefined && b.hold !== 40) a += ', hold=' + b.hold;
+      if (b.gap  !== undefined && b.gap  !== 40) a += ', gap='  + b.gap;
+      out.push(pad + 'key(' + a + ')');
+      break;
+    }
+    case 'key_down':
+      out.push(pad + 'key_down(' + pyStr(b.k) + ')');
+      break;
+    case 'key_up':
+      out.push(pad + 'key_up(' + (b.k ? pyStr(b.k) : '') + ')');
+      break;
+    case 'type': {
+      let a = pyStr(b.t2 || '');
+      if (b.hold !== undefined && b.hold !== 25) a += ', hold=' + b.hold;
+      out.push(pad + 'type(' + a + ')');
+      break;
+    }
+    case 'mouse_move':
+      out.push(pad + 'mouse_move(x=' + b.x + ', y=' + b.y + ', ms=' + b.ms + ')');
+      break;
+    case 'mouse_click': {
+      let a = pyStr(b.b);
+      if (b.hold !== undefined && b.hold !== 40) a += ', hold=' + b.hold;
+      out.push(pad + 'mouse_click(' + a + ')');
+      break;
+    }
+    case 'mouse_scroll':
+      out.push(pad + 'mouse_scroll(' + b.n +
+               (b.steps && b.steps !== 1 ? ', steps=' + b.steps : '') + ')');
+      break;
+    case 'repeat':
+      out.push(pad + 'for _ in range(' + b.n + '):');
+      if (!b.c || !b.c.length) out.push(pad + '    pass');
+      else b.c.forEach(k => blockToPy(k, depth + 1, out));
+      break;
+    case 'loop':
+      out.push(pad + 'while True:');
+      if (!b.c || !b.c.length) out.push(pad + '    pass');
+      else b.c.forEach(k => blockToPy(k, depth + 1, out));
+      break;
+  }
+}
+
+function tracksToPy(tracks){
+  const out = [];
+  tracks.forEach((blocks, i) => {
+    if (i) out.push('');
+    out.push('# ===== Track ' + (i + 1) + ' =====');
+    if (!blocks.length) out.push('pass');
+    else blocks.forEach(b => blockToPy(b, 0, out));
+  });
+  return out.join('\n') + '\n';
+}
+
+// ============================================================================
+//  Python  ->  Blocks
+// ============================================================================
+
+// Split "a, b=1, \"c\"" respecting quotes. Nothing here nests, so depth
+// tracking is not needed - but quotes definitely are.
+function splitArgs(s){
+  const parts = [];
+  let cur = '', q = null;
+  for (const ch of s){
+    if (q){ cur += ch; if (ch === q) q = null; continue; }
+    if (ch === '"' || ch === "'"){ q = ch; cur += ch; continue; }
+    if (ch === ','){ parts.push(cur.trim()); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function unquote(v){
+  v = v.trim();
+  if ((v[0] === '"' && v.slice(-1) === '"') || (v[0] === "'" && v.slice(-1) === "'"))
+    return v.slice(1, -1);
+  return null;                      // not a string literal
+}
+
+function parseCall(line){
+  const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)\s*$/);
+  if (!m) return null;
+  const call = {name:m[1], pos:[], kw:{}};
+  for (const raw of splitArgs(m[2])){
+    const kv = raw.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/);
+    if (kv) call.kw[kv[1]] = kv[2].trim();
+    else    call.pos.push(raw);
+  }
+  return call;
+}
+
+function numArg(v, dflt){
+  if (v === undefined) return dflt;
+  const n = parseInt(v, 10);
+  return isNaN(n) ? dflt : n;
+}
+
+// Cut a trailing comment, but not a '#' that lives inside a string literal.
+function stripComment(line){
+  let q = null;
+  for (let i = 0; i < line.length; i++){
+    const ch = line[i];
+    if (q){ if (ch === q) q = null; continue; }
+    if (ch === '"' || ch === "'"){ q = ch; continue; }
+    if (ch === '#') return line.slice(0, i);
+  }
+  return line;
+}
+
+function pyToTracks(src){
+  const tracks = [];
+  let blocks = null;
+
+  // stack[i] = { indent, list } - the block list open at that indentation
+  let stack = [];
+
+  const newTrack = () => { blocks = []; tracks.push(blocks); stack = [{indent:0, list:blocks}]; };
+
+  const lines = src.split(/\r?\n/);
+  for (let n = 0; n < lines.length; n++){
+    const raw  = lines[n];
+    const lineNo = n + 1;
+
+    // Track separator, then ordinary comments
+    if (/^\s*#\s*=*\s*track\b/i.test(raw)) { newTrack(); continue; }
+    const noComment = stripComment(raw);
+    if (!noComment.trim()) continue;
+
+    if (blocks === null) newTrack();
+
+    const indent = noComment.match(/^\s*/)[0].replace(/\t/g, '    ').length;
+    const body   = noComment.trim();
+
+    if (body === 'pass') continue;
+
+    // Close any blocks we have dedented out of
+    while (stack.length > 1 && indent < stack[stack.length - 1].indent) stack.pop();
+    const list = stack[stack.length - 1].list;
+
+    // ---- compound statements -----------------------------------------------
+    let m;
+    if ((m = body.match(/^for\s+\w+\s+in\s+range\s*\(\s*(\d+)\s*\)\s*:$/))){
+      const blk = {t:'repeat', n:Math.max(1, parseInt(m[1],10)), c:[]};
+      list.push(blk);
+      stack.push({indent: indent + 1, list: blk.c});
+      continue;
+    }
+    if (/^while\s+True\s*:$/.test(body)){
+      const blk = {t:'loop', c:[]};
+      list.push(blk);
+      stack.push({indent: indent + 1, list: blk.c});
+      continue;
+    }
+
+    // The first statement inside a compound sets that block's real indent.
+    const top = stack[stack.length - 1];
+    if (stack.length > 1 && top.indent === stack[stack.length - 2].indent + 1)
+      top.indent = indent;
+
+    // ---- calls --------------------------------------------------------------
+    const c = parseCall(body);
+    if (!c) return {error:'line ' + lineNo + ': cannot understand "' + body + '"'};
+
+    const btn = () => {
+      const v = unquote(c.pos[0] || '');
+      if (v === null) return null;
+      return BUTTONS.includes(v.toUpperCase()) ? v.toUpperCase() : null;
+    };
+
+    switch(c.name){
+      case 'press': {
+        const b = btn();
+        if (!b) return {error:'line ' + lineNo + ': unknown button ' + (c.pos[0]||'')};
+        list.push({t:'press', b, hold:numArg(c.kw.hold,80), gap:numArg(c.kw.gap,40)});
+        break;
+      }
+      case 'hold': {
+        const b = btn();
+        if (!b) return {error:'line ' + lineNo + ': unknown button ' + (c.pos[0]||'')};
+        list.push({t:'hold', b});
+        break;
+      }
+      case 'release': {
+        if (!c.pos.length){ list.push({t:'release', b:''}); break; }
+        const b = btn();
+        if (!b) return {error:'line ' + lineNo + ': unknown button ' + c.pos[0]};
+        list.push({t:'release', b});
+        break;
+      }
+      case 'wait':
+        list.push({t:'wait', ms:numArg(c.pos[0] !== undefined ? c.pos[0] : c.kw.ms, 500)});
+        break;
+      case 'stick': {
+        const side = (unquote(c.pos[0]||'') || 'L').toUpperCase() === 'R' ? 'R' : 'L';
+        const dir  = (unquote(c.pos[1]||'') || 'up').toLowerCase();
+        if (!DIRS[dir]) return {error:'line ' + lineNo + ': unknown direction "' + dir +
+                                      '" (use ' + Object.keys(DIRS).join(', ') + ')'};
+        list.push({t:'stick', s:side, dir, x:DIRS[dir].x, y:DIRS[dir].y,
+                   ms:numArg(c.kw.ms, 1000)});
+        break;
+      }
+      case 'stick_xy': {
+        const side = (unquote(c.pos[0]||'') || 'L').toUpperCase() === 'R' ? 'R' : 'L';
+        const cl = v => Math.max(-100, Math.min(100, v));
+        list.push({t:'stick', s:side, x:cl(numArg(c.kw.x,0)), y:cl(numArg(c.kw.y,0)),
+                   ms:numArg(c.kw.ms, 1000)});
+        break;
+      }
+      // ---- keyboard -------------------------------------------------------
+      case 'key': {
+        const spec = unquote(c.pos[0] || '');
+        if (spec === null) return {error:'line ' + lineNo + ': key() needs a name in quotes'};
+        const p = splitKeySpec(spec);
+        if (!p.key && !p.mods.length)
+          return {error:'line ' + lineNo + ': unknown key "' + spec + '"'};
+        list.push({t:'key', k:spec, hold:numArg(c.kw.hold,40), gap:numArg(c.kw.gap,40)});
+        break;
+      }
+      case 'key_down': {
+        const spec = unquote(c.pos[0] || '');
+        if (!spec) return {error:'line ' + lineNo + ': key_down() needs a key'};
+        list.push({t:'key_down', k:spec});
+        break;
+      }
+      case 'key_up': {
+        const spec = c.pos.length ? unquote(c.pos[0]) : '';
+        list.push({t:'key_up', k:spec || ''});
+        break;
+      }
+      case 'type': {
+        const txt = unquote(c.pos[0] || '');
+        if (txt === null) return {error:'line ' + lineNo + ': type() needs text in quotes'};
+        list.push({t:'type', t2:txt, hold:numArg(c.kw.hold,25), gap:numArg(c.kw.gap,25)});
+        break;
+      }
+      // ---- mouse -----------------------------------------------------------
+      case 'mouse_move':
+        list.push({t:'mouse_move',
+                   x:numArg(c.kw.x, numArg(c.pos[0], 0)),
+                   y:numArg(c.kw.y, numArg(c.pos[1], 0)),
+                   ms:numArg(c.kw.ms, 300)});
+        break;
+      case 'mouse_click': {
+        const which = (unquote(c.pos[0] || '') || 'left').toLowerCase();
+        if (!MOUSE_BTNS.includes(which))
+          return {error:'line ' + lineNo + ': mouse button must be left, right or middle'};
+        list.push({t:'mouse_click', b:which,
+                   hold:numArg(c.kw.hold,40), gap:numArg(c.kw.gap,40)});
+        break;
+      }
+      case 'mouse_scroll':
+        list.push({t:'mouse_scroll',
+                   n:numArg(c.pos[0] !== undefined ? c.pos[0] : c.kw.n, 1),
+                   steps:numArg(c.kw.steps, 1)});
+        break;
+
+      default:
+        return {error:'line ' + lineNo + ': unknown command "' + c.name + '()"'};
+    }
+  }
+
+  if (!tracks.length) return {error:'nothing to apply'};
+  return {tracks: tracks.filter(t => t.length).length ? tracks : [[]]};
+}
+
+// ============================================================================
+//  Device I/O
+// ============================================================================
+// Normally the editor is served by the board itself, so the API is same-origin.
+// When it is opened from localhost instead (the only practical way to get a
+// secure context for the Gamepad API) it still has to reach the board across
+// origins - ?device=192.168.4.1 points it there, and the firmware sends the
+// CORS headers that permit it.
+const API = (() => {
+  const d = new URLSearchParams(location.search).get('device');
+  if (!d) return '';
+  return 'http://' + d.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+})();
+
+async function api(path, opts){
+  const r = await fetch(API + path, opts);
+  const txt = await r.text();
+  let j = null;
+  try { j = JSON.parse(txt); } catch(e){}
+  if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+  return j;
+}
+
+async function selectSlot(i){
+  if (S.dirty && !confirm('Discard unsaved changes to slot ' + (S.slot+1) + '?')) return;
+  S.slot = i;
+  S.dirty = false;
+  S.track = 0;
+  try {
+    const j = await api('/api/prog?slot=' + i);
+    if (j && j.empty){
+      const draft = loadLocal(i);
+      S.name   = draft ? draft.name : '';
+      S.tracks = toTracks(draft);
+      if (draft) toast('loaded local draft');
+    } else {
+      S.name   = j.name || '';
+      S.tracks = toTracks(j);
+    }
+  } catch(e){
+    const draft = loadLocal(i);
+    S.name   = draft ? draft.name : '';
+    S.tracks = toTracks(draft);
+    toast('offline - using local copy', true);
+  }
+  api('/api/select?slot=' + i).catch(()=>{});
+  render();
+}
+
+async function saveToDevice(){
+  // Saving from the Python view should save what is on screen, not the blocks
+  // it was generated from.
+  if (S.view === 'code' && !applyCode()) return;
+
+  S.name = el('pname').value.trim() || ('program ' + (S.slot + 1));
+
+  // Drop empty tracks rather than making the firmware reject the upload.
+  const tracks = S.tracks.filter(t => t.length > 0);
+  if (tracks.length === 0){ toast('nothing to save', true); return; }
+
+  const body = JSON.stringify({name:S.name, tracks});
+  try {
+    const j = await api('/api/prog?slot=' + S.slot, {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body
+    });
+    S.dirty = false;
+    toast('saved slot ' + (S.slot+1) + ': ' + tracks.length +
+          (tracks.length === 1 ? ' track, ' : ' tracks, ') + j.instructions + ' steps');
+  } catch(e){
+    toast(e.message, true);
+  }
+  render();
+}
+
+async function runNow(){
+  if (S.dirty) await saveToDevice();
+  try { await api('/api/run?slot=' + S.slot); toast('running'); }
+  catch(e){ toast(e.message, true); }
+}
+
+async function stopNow(){
+  try { await api('/api/stop'); toast('stopped'); }
+  catch(e){ toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- status ----
+function applyStatus(st){
+  S.status = st;
+
+  // Name comes from the firmware so the page never hardcodes a brand.
+  if (st.product && el('brand').textContent !== st.product){
+    el('brand').textContent = st.product;
+    document.title = st.product;
+  }
+
+  el('dot').className = 'dot' + (st.link ? ' on' : '');
+  const bat = (st.battery >= 0) ? (st.battery + '%' + (st.charging ? ' ⚡' : '')) : '';
+  el('meta').innerHTML =
+      (st.radio === 'play' ? 'PLAY' : 'EDIT') + ' &middot; ' +
+      (st.linkText || '') + '<br>' + bat;
+
+
+  const p = el('progress');
+  if (st.running){
+    p.classList.add('show');
+    el('barfill').style.width = (st.percent || 0) + '%';
+    el('pstep').textContent  = 'step ' + st.pc + '/' + st.total;
+    el('ploops').textContent = st.loops ? ('loop ' + st.loops) : '';
+    const s = Math.floor((st.elapsed || 0) / 1000);
+    el('ptime').textContent = Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+  } else {
+    p.classList.remove('show');
+  }
+  renderSlots();
+}
+
+// ---------------------------------------------------------------- socket ----
+let sock = null, pollTimer = null;
+
+function connectSocket(){
+  try {
+    sock = new WebSocket('ws://' + location.hostname + ':81/');
+  } catch(e){ startPolling(); return; }
+
+  sock.onmessage = ev => {
+    try { applyStatus(JSON.parse(ev.data)); } catch(e){}
+  };
+  sock.onopen  = () => { clearInterval(pollTimer); pollTimer = null; };
+  sock.onclose = () => { sock = null; startPolling(); setTimeout(connectSocket, 3000); };
+  sock.onerror = () => { try { sock.close(); } catch(e){} };
+}
+
+function startPolling(){
+  if (pollTimer) return;
+  pollTimer = setInterval(async () => {
+    try { applyStatus(await api('/api/status')); } catch(e){}
+  }, 1200);
+}
+
+// ============================================================================
+//  Recorder - play it, and it writes the program for you
+// ============================================================================
+//  Everything you do is stored as a flat timeline of timestamped events. Two
+//  passes then turn that into blocks:
+//
+//    1. walk the timeline, emitting wait() for the gaps and hold()/release()
+//       for the edges - which is exactly faithful, including chords
+//    2. collapse any hold/wait/release of the same button into one press(hold=)
+//
+//  Sticks come out as a SECOND track, because a stick block occupies time and
+//  would otherwise block the buttons behind it. Running them in parallel is the
+//  whole reason tracks exist.
+// ============================================================================
+
+const R = {
+  on: false,
+  mode: 'pad',          // 'pad' = controller, 'kbd' = keyboard + mouse
+  t0: 0,
+  events: [],           // {t, kind:'down'|'up', b} | {t,kind:'stick',s,x,y}
+                        // {t, kind:'k', k} | {t,kind:'m',b|move} | {t,kind:'w',n}
+  down: new Set(),
+  keyDown: new Map(),   // key name -> time pressed, so hold time is real
+  lastStick: {L:'0,0', R:'0,0'},
+  lastMove: 0,
+  result: null,
+};
+
+const nowMs = () => performance.now();
+
+function recEvent(e){
+  if (!R.on) return;
+  e.t = nowMs() - R.t0;
+  R.events.push(e);
+}
+
+// Touching the pad starts the recording by itself. Requiring people to arm it
+// first looks identical to a broken pad: the buttons light up, so it seems to
+// be working, but nothing is captured and the reason is invisible.
+function ensureRecording(){
+  if (R.on) return;
+  if (S.view !== 'rec') return;            // never arm from another tab
+  if (R.result){                           // finished take not inserted yet
+    toast('tap Insert, or ● Record to redo');
+    return;
+  }
+  startRec();
+  toast('recording started');
+}
+
+function padDown(b){
+  ensureRecording();
+  if (R.down.has(b)) return;
+  R.down.add(b);
+  recEvent({kind:'down', b});
+  paintPad();
+}
+function padUp(b){
+  if (!R.down.has(b)) return;
+  R.down.delete(b);
+  recEvent({kind:'up', b});
+  paintPad();
+}
+const stickUI = {};       // side -> {base, knob, out}
+
+function setStickVisual(side, x, y){
+  const u = stickUI[side];
+  if (!u) return;
+  const travel = u.base.clientWidth / 2 - 28;      // keep the knob inside
+  u.knob.style.transform =
+      'translate(' + (x / 100 * travel).toFixed(1) + 'px,' +
+                     (-y / 100 * travel).toFixed(1) + 'px)';
+  u.out.textContent = x + ', ' + y;
+}
+
+function padStick(side, x, y){
+  if (x || y) ensureRecording();           // centring must not arm it
+  const key = x + ',' + y;
+  if (R.lastStick[side] === key) return;
+  R.lastStick[side] = key;
+  setStickVisual(side, x, y);
+  recEvent({kind:'stick', s:side, x, y});
+}
+
+function paintPad(){
+  document.querySelectorAll('.pb[data-b]').forEach(el => {
+    el.classList.toggle('on', R.down.has(el.dataset.b));
+  });
+}
+
+// ---- timeline -> blocks -----------------------------------------------------
+function timelineToBlocks(events, kinds){
+  const evs = events.filter(e => kinds.includes(e.kind)).sort((a,b) => a.t - b.t);
+  if (!evs.length) return [];
+
+  const out = [];
+  let cursor = evs[0].t;          // ignore dead time before the first input
+
+  for (const e of evs){
+    const gap = Math.round(e.t - cursor);
+    if (gap >= 30){ out.push({t:'wait', ms:gap}); cursor = e.t; }
+
+    if (e.kind === 'down')      out.push({t:'hold',    b:e.b});
+    else if (e.kind === 'up')   out.push({t:'release', b:e.b});
+    else if (e.kind === 'stick'){
+      if (e.x === 0 && e.y === 0) continue;              // centring ends a move
+      out.push({t:'stick', s:e.s, x:e.x, y:e.y, ms:0});  // ms filled in below
+    }
+  }
+
+  // Stick blocks need a duration: how long until the next stick change.
+  for (let i = 0; i < out.length; i++){
+    if (out[i].t !== 'stick') continue;
+    let ms = 0;
+    for (let j = i + 1; j < out.length; j++){
+      if (out[j].t === 'wait') ms += out[j].ms;
+      else break;
+    }
+    out[i].ms = Math.max(50, ms || 200);
+  }
+  // Those waits are now represented by the stick's own duration.
+  for (let i = out.length - 1; i > 0; i--){
+    if (out[i].t === 'wait' && out[i-1].t === 'stick') out.splice(i, 1);
+  }
+
+  // Belt and braces: if anything is still held at the end - a dropped pointer,
+  // a controller yanked out mid-recording - release it. A program must never
+  // finish with a button stuck down.
+  const stillDown = [];
+  for (const b of out){
+    if (b.t === 'hold') stillDown.push(b.b);
+    else if (b.t === 'release'){
+      const i = stillDown.lastIndexOf(b.b);
+      if (i >= 0) stillDown.splice(i, 1);
+      else if (!b.b) stillDown.length = 0;
+    }
+  }
+  for (const b of stillDown) out.push({t:'release', b});
+
+  // Collapse hold / wait / release of the same button into a single press.
+  for (let i = 0; i < out.length; i++){
+    if (out[i].t !== 'hold') continue;
+    if (out[i+1] && out[i+1].t === 'release' && out[i+1].b === out[i].b){
+      out.splice(i, 2, {t:'press', b:out[i].b, hold:50, gap:0});
+    } else if (out[i+1] && out[i+1].t === 'wait' &&
+               out[i+2] && out[i+2].t === 'release' && out[i+2].b === out[i].b){
+      out.splice(i, 3, {t:'press', b:out[i].b, hold:out[i+1].ms, gap:0});
+    }
+  }
+  return out;
+}
+
+// ---- keyboard + mouse -------------------------------------------------------
+// A browser KeyboardEvent gives us event.key ("a", "Enter", "ArrowUp"). The
+// firmware wants its own names, so translate here rather than teaching the
+// firmware about browsers.
+const BROWSER_KEYMAP = {
+  ' ':'space', 'Enter':'enter', 'Escape':'esc', 'Tab':'tab',
+  'Backspace':'backspace', 'Delete':'delete', 'Insert':'insert',
+  'ArrowUp':'up', 'ArrowDown':'down', 'ArrowLeft':'left', 'ArrowRight':'right',
+  'Home':'home', 'End':'end', 'PageUp':'pageup', 'PageDown':'pagedown',
+};
+
+function browserKeyName(ev){
+  if (BROWSER_KEYMAP[ev.key]) return BROWSER_KEYMAP[ev.key];
+  if (/^F([1-9]|1[0-2])$/.test(ev.key)) return ev.key.toLowerCase();
+  if (ev.key.length === 1) return ev.key.toLowerCase();
+  return null;                        // modifiers and anything exotic
+}
+
+function modsFromEvent(ev){
+  const m = [];
+  if (ev.ctrlKey)  m.push('ctrl');
+  if (ev.shiftKey) m.push('shift');
+  if (ev.altKey)   m.push('alt');
+  if (ev.metaKey)  m.push('gui');
+  return m;
+}
+
+// Keyboard and mouse produce their own timeline entries; converting them is
+// the same walk as the gamepad, just different block types.
+function kbdTimelineToBlocks(events){
+  const evs = events.filter(e => e.kind === 'k' || e.kind === 'm' || e.kind === 'w')
+                    .sort((a, b) => a.t - b.t);
+  if (!evs.length) return [];
+
+  const out = [];
+  let cursor = evs[0].t;
+  let pendingDx = 0, pendingDy = 0, moveStart = null;
+
+  const flushMove = at => {
+    if (!pendingDx && !pendingDy) return;
+    const ms = Math.max(20, Math.round(at - moveStart));
+    out.push({t:'mouse_move', x:Math.round(pendingDx), y:Math.round(pendingDy), ms});
+    pendingDx = pendingDy = 0; moveStart = null;
+    cursor = at;
+  };
+
+  for (const e of evs){
+    if (e.kind === 'm' && e.move){
+      // Accumulate pointer motion; a burst of mousemove events is one gesture.
+      if (moveStart === null) moveStart = e.t;
+      pendingDx += e.dx; pendingDy += e.dy;
+      continue;
+    }
+    flushMove(e.t);
+
+    const gap = Math.round(e.t - cursor);
+    if (gap >= 30){ out.push({t:'wait', ms:gap}); cursor = e.t; }
+
+    if (e.kind === 'k'){
+      out.push({t:'key', k:e.k, hold:e.hold || 40, gap:0});
+    } else if (e.kind === 'm'){
+      out.push({t:'mouse_click', b:e.b, hold:e.hold || 40, gap:0});
+    } else if (e.kind === 'w'){
+      out.push({t:'mouse_scroll', n:e.n, steps:1});
+    }
+  }
+  flushMove(evs[evs.length - 1].t);
+  return out;
+}
+
+function buildRecording(){
+  if (R.mode === 'kbd'){
+    R.result = {buttons: kbdTimelineToBlocks(R.events), sticks: []};
+    return R.result;
+  }
+  const buttons = timelineToBlocks(R.events, ['down','up']);
+  const sticks  = timelineToBlocks(R.events, ['stick']);
+  R.result = {buttons, sticks};
+  return R.result;
+}
+
+function startRec(){
+  R.on = true;
+  R.t0 = nowMs();
+  R.events = [];
+  R.down.clear();
+  R.keyDown.clear();
+  R.lastStick = {L:'0,0', R:'0,0'};
+  R.lastMove = 0;
+  R.result = null;
+  el('recbtn').textContent = '■ Stop';
+  el('recbtn').className = 'wide rec';
+  paintPad();
+  tickRecClock();
+}
+
+function stopRec(){
+  // Order matters: release everything still held WHILE recording is still on.
+  // recEvent() drops events once R.on is false, so clearing the flag first
+  // loses the releases and leaves a hold with no matching release - a program
+  // that jams that button down forever.
+  for (const b of Array.from(R.down)) padUp(b);
+  padStick('L', 0, 0);
+  padStick('R', 0, 0);
+  for (const [name, t0] of R.keyDown) {
+    recEventAt(t0, {kind:'k', k:name, hold:Math.max(20, Math.round(nowMs() - t0))});
+  }
+  R.keyDown.clear();
+  R.on = false;
+
+  buildRecording();
+  el('recbtn').textContent = '● Record';
+  el('recbtn').className = 'wide go';
+  const n = R.result.buttons.length + R.result.sticks.length;
+  el('rectime').textContent = n ? (n + ' blocks ready - tap Insert')
+                               : 'nothing recorded - just press the pad';
+}
+
+function tickRecClock(){
+  if (!R.on) return;
+  const s = (nowMs() - R.t0) / 1000;
+  el('rectime').textContent = '● recording  ' + s.toFixed(1) + 's  ' +
+                              R.events.length + ' events';
+  setTimeout(tickRecClock, 100);
+}
+
+function insertRecording(){
+  if (!R.result || (!R.result.buttons.length && !R.result.sticks.length)){
+    toast('record something first', true); return;
+  }
+  const {buttons, sticks} = R.result;
+
+  if (buttons.length) curBlocks().push(...buttons);
+
+  if (sticks.length){
+    if (!buttons.length){
+      curBlocks().push(...sticks);
+    } else if (S.tracks.length < MAX_TRACKS){
+      S.tracks.push(sticks);
+      toast('buttons + stick track added');
+    } else {
+      curBlocks().push(...sticks);
+      toast('no free track - stick blocks appended');
+    }
+  } else {
+    toast(buttons.length + ' blocks added');
+  }
+  R.result = null;
+  el('rectime').textContent = 'just press the pad — recording starts by itself';
+  markDirty();
+  setView('blocks');
+}
+
+// ---- keyboard + mouse capture surface --------------------------------------
+function wireCapture(){
+  const box  = el('captop');
+  const last = el('caplast');
+  const msg  = el('capmsg');
+
+  const say = t => { last.textContent = t; };
+
+  box.addEventListener('focus', () => { msg.textContent = 'capturing — Esc to stop'; });
+  box.addEventListener('blur',  () => { msg.textContent = 'click here to capture'; });
+
+  box.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape'){ box.blur(); return; }
+    ev.preventDefault();                       // do not let Tab leave the box
+    const name = browserKeyName(ev);
+    if (!name || R.keyDown.has(name)) return;  // ignore auto-repeat
+    ensureRecording();
+    R.keyDown.set(name, nowMs());
+    say('key ' + joinKeySpec(modsFromEvent(ev), name));
+  });
+
+  box.addEventListener('keyup', ev => {
+    const name = browserKeyName(ev);
+    if (!name || !R.keyDown.has(name)) return;
+    ev.preventDefault();
+    const t0 = R.keyDown.get(name);
+    R.keyDown.delete(name);
+    // Record on release so the real hold time is known.
+    recEventAt(t0, {kind:'k', k:joinKeySpec(modsFromEvent(ev), name),
+                    hold:Math.max(20, Math.round(nowMs() - t0))});
+  });
+
+  box.addEventListener('mousemove', ev => {
+    if (!box.matches(':focus')) return;
+    if (!ev.movementX && !ev.movementY) return;
+    ensureRecording();
+    // Throttle: a mousemove per pixel would drown the timeline.
+    const t = nowMs();
+    if (t - R.lastMove < 25) return;
+    R.lastMove = t;
+    recEvent({kind:'m', move:true, dx:ev.movementX, dy:ev.movementY});
+    say('move ' + ev.movementX + ',' + ev.movementY);
+  });
+
+  box.addEventListener('mousedown', ev => {
+    ev.preventDefault(); box.focus();
+    ensureRecording();
+    box.dataset.mt = String(nowMs());
+    box.dataset.mb = ['left','middle','right'][ev.button] || 'left';
+  });
+  box.addEventListener('mouseup', ev => {
+    ev.preventDefault();
+    if (!box.dataset.mt) return;
+    const t0 = parseFloat(box.dataset.mt);
+    const b  = box.dataset.mb || 'left';
+    delete box.dataset.mt;
+    recEventAt(t0, {kind:'m', b, hold:Math.max(20, Math.round(nowMs() - t0))});
+    say('click ' + b);
+  });
+  box.addEventListener('contextmenu', ev => ev.preventDefault());
+
+  box.addEventListener('wheel', ev => {
+    if (!box.matches(':focus')) return;
+    ev.preventDefault();
+    ensureRecording();
+    recEvent({kind:'w', n: ev.deltaY > 0 ? -1 : 1});
+    say('scroll ' + (ev.deltaY > 0 ? 'down' : 'up'));
+  }, {passive:false});
+}
+
+// Record an event that logically happened earlier (a key press is only known
+// to be complete when it is released).
+function recEventAt(t, e){
+  if (!R.on) return;
+  e.t = t - R.t0;
+  R.events.push(e);
+}
+
+function setRecMode(m){
+  if (R.on) stopRec();
+  R.mode = m;
+  document.querySelectorAll('#recmode button').forEach(b =>
+    b.classList.toggle('sel', b.dataset.m === m));
+  el('kbdcap').classList.toggle('hide', m !== 'kbd');
+  el('padwrap').classList.toggle('hide', m !== 'pad');
+  R.result = null;
+  el('rectime').textContent = m === 'kbd'
+    ? 'click the box, then type — recording starts by itself'
+    : 'just press the pad — recording starts by itself';
+}
+
+// ---- on-screen pad ----------------------------------------------------------
+function wirePad(){
+  document.querySelectorAll('.pb[data-b]').forEach(b => {
+    const name = b.dataset.b;
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); b.setPointerCapture(e.pointerId); padDown(name);
+    });
+    const up = () => padUp(name);
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+  });
+
+  wireSticks();
+}
+
+// Analog thumbsticks: drag anywhere in the circle. The position is taken from
+// the pointer's offset from the centre, normalised to a unit circle so pushing
+// into a corner cannot exceed full deflection, then quantised to 5% steps -
+// without that, one flick of a thumb generates hundreds of events.
+function wireSticks(){
+  document.querySelectorAll('.jsbase').forEach(base => {
+    const side = base.dataset.s;
+    stickUI[side] = {
+      base,
+      knob: base.querySelector('.jsknob'),
+      out:  el('val' + side),
+    };
+
+    let active = false;
+
+    const track = ev => {
+      const r  = base.getBoundingClientRect();
+      const cx = r.left + r.width  / 2;
+      const cy = r.top  + r.height / 2;
+
+      let dx =  (ev.clientX - cx) / (r.width  / 2);
+      let dy = -(ev.clientY - cy) / (r.height / 2);   // screen y is inverted
+
+      const mag = Math.hypot(dx, dy);
+      if (mag > 1){ dx /= mag; dy /= mag; }           // clamp to the circle
+
+      const q = v => Math.round(v * 20) * 5;          // 5% steps
+      padStick(side, q(dx), q(dy));
+    };
+
+    base.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      active = true;
+      base.setPointerCapture(e.pointerId);
+      base.classList.add('act');
+      track(e);
+    });
+    base.addEventListener('pointermove', e => { if (active) track(e); });
+
+    const release = () => {
+      if (!active) return;
+      active = false;
+      base.classList.remove('act');
+      padStick(side, 0, 0);                            // spring back to centre
+    };
+    base.addEventListener('pointerup', release);
+    base.addEventListener('pointercancel', release);
+  });
+
+  setStickVisual('L', 0, 0);
+  setStickVisual('R', 0, 0);
+}
+
+// ---- real controller via the Gamepad API ------------------------------------
+// Standard mapping is laid out like an Xbox pad. Consoles that put B at the
+// bottom and A on the right need those two swapped, and X/Y likewise.
+const GP_BUTTONS = ['B','A','Y','X','L','R','ZL','ZR','MINUS','PLUS',
+                    'LSTICK','RSTICK','UP','DOWN','LEFT','RIGHT','HOME'];
+
+let gpPrev = [];
+let gpLastMsg = '';
+
+// Feature-detect the API itself rather than inferring from isSecureContext.
+// Browsers are *supposed* to restrict the Gamepad API to secure origins, but
+// that varies by browser and version, and refusing to even try because a proxy
+// signal says so would switch off a controller that actually works.
+const GP_API = typeof navigator.getGamepads === 'function';
+
+function gpDiag(extra){
+  return '<div class="diag">' + location.origin +
+         ' &middot; secure: ' + (window.isSecureContext ? 'yes' : 'no') +
+         ' &middot; gamepad API: ' + (GP_API ? 'yes' : 'no') +
+         (extra || '') + '</div>';
+}
+
+function gpSay(html){
+  if (html === gpLastMsg) return;             // do not rewrite the DOM per frame
+  gpLastMsg = html;
+  el('gpstate').innerHTML = html;
+}
+
+function pollGamepad(){
+  if (!GP_API){
+    gpSay('The pad below works — press it and it records.<br><br>' +
+          '<b>Xbox / PlayStation controller?</b> This browser does not offer ' +
+          'the Gamepad API on this page. Usually that is because the board ' +
+          'serves plain http and browsers reserve real controllers for https ' +
+          'pages.<br><br>On a PC: join this wifi, then double-click ' +
+          '<b>tools\\Record with controller.bat</b> — it opens the same editor ' +
+          'from localhost, which counts as secure, and saving still reaches ' +
+          'the board.' + gpDiag());
+    return;                                   // nothing to poll, stop the loop
+  }
+
+  const pads = navigator.getGamepads();
+  let gp = null;
+  for (const p of pads) if (p && p.connected){ gp = p; break; }
+
+  if (!gp){
+    gpPrev = [];
+    gpSay('Press the pad below to record.<br>For a real controller, ' +
+          '<b>press one of its buttons now</b> — browsers hide a gamepad ' +
+          'until it is used.' + gpDiag(' &middot; pads: 0'));
+    requestAnimationFrame(pollGamepad);
+    return;
+  }
+  gpSay('Using <b>' + (gp.id || 'controller').slice(0, 44) + '</b>' +
+        gpDiag(' &middot; buttons: ' + gp.buttons.length +
+               ' &middot; axes: ' + gp.axes.length));
+
+  for (let i = 0; i < GP_BUTTONS.length && i < gp.buttons.length; i++){
+    const pressed = gp.buttons[i].pressed;
+    if (pressed !== !!gpPrev[i]){
+      gpPrev[i] = pressed;
+      if (pressed) padDown(GP_BUTTONS[i]); else padUp(GP_BUTTONS[i]);
+    }
+  }
+
+  // Quantise to 10% steps so a resting thumb does not spray events.
+  const q = v => Math.round(Math.max(-1, Math.min(1, v)) * 10) * 10;
+  const dz = v => Math.abs(v) < 15 ? 0 : v;
+  if (gp.axes.length >= 2) padStick('L', dz(q(gp.axes[0])), dz(q(-gp.axes[1])));
+  if (gp.axes.length >= 4) padStick('R', dz(q(gp.axes[2])), dz(q(-gp.axes[3])));
+
+  requestAnimationFrame(pollGamepad);
+}
+
+// ============================================================================
+//  Views
+// ============================================================================
+function setView(v){
+  if (S.view === 'code' && v !== 'code' && !applyCode(true)) return;
+
+  S.view = v;
+  document.querySelectorAll('#views button').forEach(b =>
+    b.classList.toggle('sel', b.dataset.v === v));
+  el('pane-blocks').classList.toggle('hide', v !== 'blocks');
+  el('pane-code').classList.toggle('hide',   v !== 'code');
+  el('pane-rec').classList.toggle('hide',    v !== 'rec');
+
+  if (v === 'code'){
+    el('pycode').value = tracksToPy(S.tracks);
+    el('pyerr').classList.add('hide');
+  }
+  if (v === 'blocks') render();
+}
+
+// Returns false if the code does not parse, so the caller can refuse to leave.
+function applyCode(quiet){
+  const res = pyToTracks(el('pycode').value);
+  if (res.error){
+    const box = el('pyerr');
+    box.textContent = res.error;
+    box.classList.remove('hide');
+    if (!quiet) toast('fix the error first', true);
+    return false;
+  }
+  el('pyerr').classList.add('hide');
+  S.tracks = res.tracks;
+  if (S.track >= S.tracks.length) S.track = 0;
+  markDirty();
+  return true;
+}
+
+// ============================================================================
+//  Wire up
+// ============================================================================
+el('btnAdd').onclick  = () => { setView('blocks'); openPalette([curBlocks().length]); };
+el('btnSave').onclick = saveToDevice;
+el('btnRun').onclick  = runNow;
+el('btnStop').onclick = stopNow;
+el('scrim').onclick   = closeSheet;
+
+// Escape the captive-portal window. Opening a named target is what makes
+// Android hand off to the real browser rather than reusing its own view; the
+// hostname (not the IP) is used so the address bar shows something readable.
+el('openapp').onclick = () => {
+  // Whatever address this page was reached on, not the friendly hostname:
+  // if the phone bypasses our DNS the name will not resolve in the real
+  // browser either, and the handoff would land on an error page.
+  const url = location.origin + '/';
+  const w = window.open(url, '_blank');
+  if (!w) {
+    // Popup blocked, or a window this restricted cannot open one. Tell the
+    // user the address instead of failing silently.
+    toast('open ' + url + ' in your browser', true);
+  }
+};
+el('pname').oninput   = () => { S.name = el('pname').value; markDirty(); };
+
+document.querySelectorAll('#views button').forEach(b =>
+  b.onclick = () => setView(b.dataset.v));
+
+el('pyapply').onclick = () => { if (applyCode()) { setView('blocks'); toast('applied'); } };
+el('pycopy').onclick  = async () => {
+  const txt = el('pycode').value;
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast('copied');
+  } catch(e){
+    // Clipboard API needs a secure context, and http://192.168.4.1 is not one.
+    el('pycode').select();
+    toast('select all + copy', true);
+  }
+};
+
+el('recbtn').onclick = () => R.on ? stopRec() : startRec();
+el('recins').onclick = insertRecording;
+
+document.querySelectorAll('#recmode button').forEach(b =>
+  b.onclick = () => setRecMode(b.dataset.m));
+
+
+window.addEventListener('beforeunload', e => {
+  if (S.dirty){ e.preventDefault(); e.returnValue = ''; }
+});
+
+(async function init(){
+  wirePad();
+  wireCapture();
+  setRecMode('pad');
+  pollGamepad();
+  try { applyStatus(await api('/api/status')); } catch(e){}
+  await selectSlot(S.status.slot || 0);
+  connectSocket();
+  startPolling();
+})();
+</script>
+</body>
+</html>

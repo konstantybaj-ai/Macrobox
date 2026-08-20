@@ -1,0 +1,58 @@
+# =============================================================================
+#  ESP-IDF configuration for the tbeam-bt environment
+# =============================================================================
+#
+#  This file is the entire reason the tbeam-bt environment exists.
+#
+#  The Bluetooth Classic HID *device* role is compiled OUT of every prebuilt
+#  Arduino ESP32 core - both 2.x and 3.x ship with CONFIG_BT_HID_ENABLED unset,
+#  so esp_bt_hid_device_register_app() and friends are simply not in libbt.a.
+#  You can verify that yourself:
+#
+#     xtensa-esp32-elf-nm -g --defined-only libbt.a | grep esp_bt_hid_device
+#
+#  Nothing comes back. Since a Switch will only talk to a HID device, the only
+#  way forward is to build ESP-IDF from source with the role turned on, which
+#  is what `framework = arduino, espidf` lets us do.
+#
+# =============================================================================
+
+# ---- Arduino running as an ESP-IDF component --------------------------------
+CONFIG_AUTOSTART_ARDUINO=y
+CONFIG_ARDUINO_RUN_CORE1=y
+CONFIG_ARDUINO_EVENT_RUN_CORE1=y
+CONFIG_ARDUINO_UDP_RUN_CORE1=y
+CONFIG_ARDUINO_ISR_IRAM=n
+CONFIG_FREERTOS_HZ=1000
+
+# ---- flash + partitions ------------------------------------------------------
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_40M=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# ---- Bluetooth: Classic only, HID device role ON ----------------------------
+CONFIG_BT_ENABLED=y
+CONFIG_BTDM_CTRL_MODE_BR_EDR_ONLY=y
+CONFIG_BT_BLUEDROID_ENABLED=y
+CONFIG_BT_CLASSIC_ENABLED=y
+CONFIG_BT_HID_ENABLED=y
+CONFIG_BT_HID_DEVICE_ENABLED=y
+CONFIG_BT_HID_HOST_ENABLED=n
+
+# BLE and the profiles we do not use. Turning these off is not just tidiness -
+# it is roughly 40 KB of flash and a meaningful chunk of the RAM we need for
+# the web server in the other radio mode.
+CONFIG_BT_BLE_ENABLED=n
+CONFIG_BT_GATTS_ENABLE=n
+CONFIG_BT_GATTC_ENABLE=n
+CONFIG_BT_BLE_SMP_ENABLE=n
+CONFIG_BT_SPP_ENABLED=n
+CONFIG_BT_A2DP_ENABLE=n
+CONFIG_BT_HFP_ENABLE=n
+
+# ---- misc --------------------------------------------------------------------
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y

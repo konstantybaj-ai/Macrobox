@@ -1,0 +1,1 @@
+{"name":"1000 battles","tracks":[[{"t":"loop","c":[{"t":"hold","b":"ZL"},{"t":"wait","ms":1000},{"t":"release","b":"ZL"},{"t":"wait","ms":100}]}],[{"t":"loop","c":[{"t":"press","b":"A","hold":50,"gap":40},{"t":"wait","ms":100}]}]]}

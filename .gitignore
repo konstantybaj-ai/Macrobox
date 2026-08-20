@@ -1,0 +1,21 @@
+# PlatformIO build output
+firmware/.pio/
+
+# Generated per-environment IDF config (sdkconfig.tbeam-bt and friends).
+# sdkconfig.defaults is hand-written source and must stay in the repo -
+# without it the tbeam-bt build has no Bluetooth HID device role at all.
+firmware/sdkconfig.*
+!firmware/sdkconfig.defaults
+
+# Production artifacts: merged images are large and rebuildable, and the log
+# is per-workshop rather than per-repo.
+factory/*.bin
+factory/production-log.csv
+
+# Node modules for the editor tests (npm install jsdom)
+node_modules/
+tools/node_modules/
+
+# Python bytecode from the tools/ scripts
+__pycache__/
+*.pyc
